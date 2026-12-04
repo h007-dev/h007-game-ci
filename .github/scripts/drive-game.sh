@@ -28,10 +28,10 @@ fi
 echo "adb_root=$ROOT" | tee "$ART/root.txt"
 
 # Match his phone: 720x1600 at density 320
-adb shell wm size 720x1600 2>&1 | tr -d '\r' | tee "$ART/wm_size.txt"
+adb shell wm size reset >/dev/null 2>&1; adb shell wm size 2>&1 | tr -d '\r' > "$ART/wm_size.txt"; adb shell wm size 720x1600 2>&1 | tr -d '\r' | tee "$ART/wm_size.txt"
 adb shell wm density 320 2>&1 | tr -d '\r' | tee -a "$ART/wm_size.txt"
 adb shell wm size 2>&1 | tr -d '\r' | tee -a "$ART/wm_size.txt"
-W=$(adb shell wm size 2>/dev/null | tr -d '\r' | grep -o 'Physical size: [0-9]*' | grep -o '[0-9]*' | head -1)
+W=$(adb shell wm size 2>/dev/null | tr -d '\r' | grep -E 'Override|Physical' | tail -1 | grep -oE '[0-9]+x' | tr -d x | head -1)
 W=${W:-720}
 echo "layout_width=$W" | tee -a "$ART/wm_size.txt"
 
