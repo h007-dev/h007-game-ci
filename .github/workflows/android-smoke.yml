@@ -1,0 +1,86 @@
+name: android-apk-smoke
+
+# Boots a KVM-accelerated x86_64 Android emulator, installs the APK, launches the
+# game, drives it with real touch events over adb, and uploads screenshots,
+# logcat and frame stats as artifacts.
+#
+# Put this at .github/workflows/android-smoke.yml
+# Put drive-game.sh at .github/scripts/drive-game.sh (chmod +x)
+# Put the APK in a release of this repo (release asset), e.g. tag "builds".
+
+on:
+  workflow_dispatch:
+    inputs:
+      apk_asset:
+        description: "Release asset file name in this repo"
+        required: false
+        default: "H007-build5.apk"
+      apk_url:
+        description: "Direct download URL, used only if the release asset is missing"
+        required: false
+        default: ""
+      api_level:
+        description: "Emulator API level (30 or higher for ARM-to-x86 translation)"
+        required: false
+        default: "30"
+      target:
+        description: "Emulator target"
+        required: false
+        default: "google_apis"
+      pkg:
+        description: "Application id"
+        required: false
+        default: "com.connectplus.game"
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+
+      - name: Fetch the APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          NAME="${{ inputs.apk_asset }}"
+          gh release download --pattern "$NAME" --dir . 2>/dev/null || true
+          if [ ! -f "$NAME" ] && [ -n "${{ inputs.apk_url }}" ]; then
+            curl -fL --retry 3 -o "$NAME" "${{ inputs.apk_url }}"
+          fi
+          test -f "$NAME" || { echo "APK not found: $NAME"; exit 1; }
+          ls -la "$NAME"
+          sha256sum "$NAME" | tee artifacts/apk.sha256
+
+      - name: Boot emulator and drive the game
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ inputs.api_level }}
+          target: ${{ inputs.target }}
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -wipe-data
+          script: |
+            chmod +x .github/scripts/drive-game.sh
+            bash .github/scripts/drive-game.sh "${{ inputs.apk_asset }}" "${{ inputs.pkg }}"
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-smoke-${{ github.run_id }}
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 14
