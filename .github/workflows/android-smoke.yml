@@ -14,7 +14,7 @@ on:
       apk_asset:
         description: "Release asset file name in this repo"
         required: false
-        default: "H007-build5.apk"
+        default: "H007-build6.apk"
       apk_url:
         description: "Direct download URL, used only if the release asset is missing"
         required: false
